@@ -23,6 +23,7 @@ from typing import Any
 SKILL_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL_DIR))
 
+from src.diarize import DiarizeConfig  # noqa: E402
 from src.downloader import AudioSpec, FilteredOut, download_audio, safe_name  # noqa: E402
 from src.manifest import Manifest  # noqa: E402
 from src.searchers import SEARCHERS  # noqa: E402
@@ -59,6 +60,7 @@ def try_download_one(
     candidates_per_platform: int,
     audio: AudioSpec,
     vocal: VocalConfig,
+    diarize: DiarizeConfig,
     output_dir: Path,
     manifest: Manifest,
     proxy: str,
@@ -104,6 +106,7 @@ def try_download_one(
                     proxy=proxy,
                     max_duration=max_duration,
                     vocal=vocal,
+                    diarize=diarize,
                 )
             except FilteredOut as e:
                 log.info("    [skip 过滤] %s/%s: %s", plat, video_id, e)
@@ -159,7 +162,23 @@ def main() -> int:
     p.add_argument("--min-duration", type=int, default=10)
     p.add_argument("--clip-seconds", type=int, default=10, help="0=保留全长")
     p.add_argument("--max-duration", type=int, default=1800, help="0=不限")
-    p.add_argument("--vocal", action="store_true", help="启用 Demucs 人声提取")
+    p.add_argument("--vocal", action="store_true", help="启用 Demucs 人声提取（去 BGM）")
+    p.add_argument(
+        "--diarize",
+        action="store_true",
+        help="启用 pyannote 说话人分离，只保留视频里说话最多的那个人（需 HF token）",
+    )
+    p.add_argument(
+        "--hf-token",
+        default="",
+        help="HuggingFace token；留空则读环境变量 HF_TOKEN",
+    )
+    p.add_argument(
+        "--min-target-total-sec",
+        type=float,
+        default=5.0,
+        help="目标人总时长不足该值时跳过；默认 5.0",
+    )
     p.add_argument("--proxy", default="")
     p.add_argument("--cookies-youtube", default="")
     p.add_argument("--cookies-bilibili", default="")
@@ -191,6 +210,13 @@ def main() -> int:
         device="auto",
         shifts=0,
     )
+    diarize = DiarizeConfig(
+        enabled=args.diarize,
+        backend="pyannote",
+        hf_token=args.hf_token,
+        device="auto",
+        min_target_total_sec=float(args.min_target_total_sec),
+    )
 
     if args.vocal:
         try:
@@ -200,6 +226,19 @@ def main() -> int:
                 return 1
         except Exception as e:  # noqa: BLE001
             log.error("vocal 模块加载失败: %s", e)
+            return 1
+
+    if args.diarize:
+        try:
+            from src.diarize import is_available as diar_available  # noqa: WPS433
+            if not diar_available():
+                log.error(
+                    "已启用 --diarize 但未安装 pyannote.audio；"
+                    "请 pip install pyannote.audio 后重试"
+                )
+                return 1
+        except Exception as e:  # noqa: BLE001
+            log.error("diarize 模块加载失败: %s", e)
             return 1
 
     cookies = {
@@ -216,6 +255,7 @@ def main() -> int:
             candidates_per_platform=args.candidates_per_platform,
             audio=audio,
             vocal=vocal,
+            diarize=diarize,
             output_dir=output_dir,
             manifest=manifest,
             proxy=args.proxy,

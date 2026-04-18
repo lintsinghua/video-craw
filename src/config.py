@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from .diarize import DiarizeConfig
 from .downloader import AudioSpec
 from .vocal import VocalConfig
 
@@ -27,6 +28,7 @@ class Config:
     manifest_file: Path
     audio: AudioSpec
     vocal: VocalConfig
+    diarize: DiarizeConfig
     defaults: dict[str, int]
     max_duration: int
     cookies: dict[str, str]
@@ -58,6 +60,18 @@ def load_config(path: str | Path) -> Config:
         model=str(vocal_raw.get("model", "htdemucs")),
         device=str(vocal_raw.get("device", "auto")).lower(),
         shifts=int(vocal_raw.get("shifts", 0)),
+    )
+
+    diarize_raw = raw.get("diarize") or {}
+    diarize = DiarizeConfig(
+        enabled=bool(diarize_raw.get("enabled", False)),
+        backend=str(diarize_raw.get("backend", "pyannote")).lower(),
+        hf_token=str(diarize_raw.get("hf_token") or ""),
+        device=str(diarize_raw.get("device", "auto")).lower(),
+        min_segment_sec=float(diarize_raw.get("min_segment_sec", 0.5)),
+        min_target_total_sec=float(diarize_raw.get("min_target_total_sec", 5.0)),
+        pad_ms=int(diarize_raw.get("pad_ms", 50)),
+        overlap_guard_ms=int(diarize_raw.get("overlap_guard_ms", 250)),
     )
 
     defaults_raw = raw.get("defaults") or {}
@@ -92,6 +106,7 @@ def load_config(path: str | Path) -> Config:
         ).expanduser(),
         audio=audio,
         vocal=vocal,
+        diarize=diarize,
         defaults=defaults,
         max_duration=int(raw.get("max_duration", 0)),
         cookies=cookies,

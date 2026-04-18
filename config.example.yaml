@@ -31,6 +31,20 @@ vocal_extract:
   device: auto        # auto=自动 cuda>mps>cpu；也可显式 cpu / cuda / mps
   shifts: 0           # 0=最快；1~5 提质量但成倍变慢
 
+# 说话人分离（diarize）：多人对谈/采访视频里只保留"说得最多的那个人"。
+# 后端 pyannote-audio 3.x；第一次会下模型权重（约 500MB），需要 HF token。
+# 强烈建议同时开 vocal_extract（先去 BGM 再分人，效果最好）。
+diarize:
+  enabled: false              # true 开启；开启需先 pip install pyannote.audio
+  backend: pyannote
+  hf_token: ""                # 留空时读环境变量 HF_TOKEN / HUGGINGFACE_TOKEN
+  device: auto                # auto / cpu / cuda / mps（mps 不稳时会自动回退 cpu）
+  min_segment_sec: 0.5        # 单段短于此秒数视为噪声丢弃
+  min_target_total_sec: 5.0   # 目标人总时长不足则视为过滤跳过
+  pad_ms: 50                  # 拼接每段前后扩展毫秒，避免切断尾音
+  overlap_guard_ms: 250       # 把"他人"timeline 主动外扩这么多毫秒再做差集，
+                              # 给 pyannote 边界误差留余量；噪音多就调大（如 400）
+
 # 各平台默认抓取数量（每个人物在每个平台拉取的 top N）
 # 设为 0 表示该平台不抓取
 defaults:

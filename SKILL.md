@@ -80,6 +80,9 @@ bash scripts/run_quick.sh \
 | `--min-duration N` | 短于此秒的源直接跳过，**默认 10**（必须 ≥ `--clip-seconds`，否则源不够长无法截取） |
 | `--max-duration N` | 单条最长秒数，`0` = 不限，默认 1800 |
 | `--vocal` | 启用 Demucs 人声分离（去伴奏） |
+| `--diarize` | 启用 pyannote 说话人分离，只保留视频里说话最多的那个人；首次需要 HF token |
+| `--hf-token <token>` | HuggingFace token；留空读环境变量 `HF_TOKEN` |
+| `--min-target-total-sec N` | 目标人总时长不足时跳过该条；默认 5.0 |
 | `--proxy` | 例：`http://127.0.0.1:7890`，YouTube 在国内通常需要 |
 | `--cookies-youtube` / `--cookies-bilibili` | Netscape 格式 cookies 文件路径 |
 | `--dry-run` | 只搜索打印，不下载 |
@@ -114,6 +117,9 @@ bash scripts/run_keywords.sh -f /path/to/keywords.txt
 | `--clip-seconds N` | 默认 10；`0` 保留全长 |
 | `--min-duration` / `--max-duration` | 同快速模式 |
 | `--vocal` | 启用 Demucs 人声分离 |
+| `--diarize` | 启用 pyannote 说话人分离，只保留说话最多的人 |
+| `--hf-token <token>` | HuggingFace token；留空读环境变量 `HF_TOKEN` |
+| `--min-target-total-sec N` | 目标人总时长不足时跳过该条；默认 5.0 |
 | `--proxy` | 例 `http://127.0.0.1:7890`；用 youtube 时几乎必填 |
 | `--cookies-youtube` / `--cookies-bilibili` | cookies 文件路径 |
 | `-v` | 调试日志 |
@@ -151,6 +157,7 @@ bash <skill_dir>/scripts/run.sh -c ./my_config.yaml --person "周杰伦"
 - `audio.format` / `sample_rate` / `channels` — TTS/ASR 友好默认 `wav 16000 1`；声音克隆若需 24kHz 改 `sample_rate: 24000`
 - `audio.clip_seconds` — 默认截取中间 10 秒；想保留全长设 `0`
 - `vocal_extract.enabled: true` — 开启 Demucs 去伴奏；首次会下载模型权重 (~80MB)，Mac 上推荐 `device: mps`
+- `diarize.enabled: true` — 开启说话人分离；多人视频做克隆素材必开。会自动取视频里说话最多的那位作为目标人
 - `defaults.youtube` / `defaults.bilibili` — 每平台默认 top N，`0` 关闭
 - `persons[].platforms` — 可逐人覆盖每平台数量
 
@@ -201,6 +208,67 @@ bash <skill_dir>/scripts/run.sh -c ./my_config.yaml --person "周杰伦"
 | 想做声音克隆但歌曲带 BGM | 必须加 `--vocal`，否则会污染训练 |
 | B站合集多 P 只下了第一个 | 默认行为；要全 P 需逐 URL 处理 |
 | `torchcodec` / `torch` 安装大 | 用户不需要 demucs 时，可在 `requirements.txt` 注释掉最后两行后再 setup |
+| 启用 `--diarize` 报 `pyannote 需要 HuggingFace token` | 在 [HF settings](https://huggingface.co/settings/tokens) 拿 token，并在浏览器同意 [`pyannote/speaker-diarization-3.1`](https://huggingface.co/pyannote/speaker-diarization-3.1) 的模型协议；然后 `export HF_TOKEN=hf_xxx` 或传 `--hf-token` |
+| `--diarize` 后某条音频被记 `[skip 已过滤] diarize: 目标说话人 ... 总时长 X.Xs` | 这条视频里"说话最多的那个人"也讲得太少。要么调低 `--min-target-total-sec`，要么换源 |
+| 多人对谈/采访视频做声音克隆，发现混入了别人 | 必须加 `--diarize`（最好同时 `--vocal`）。前提是目标人在该视频里说得最多——否则换一条目标人占主导的源视频 |
+
+---
+
+## 多说话人场景（采访 / 对谈 / 圆桌）
+
+只开 `--vocal` 只能去 BGM、不分人。多人视频做声音克隆数据时，**必须再加 `--diarize`**，否则克隆出的音色会被记者/嘉宾污染。
+
+`--diarize` 的策略很简单：跑 pyannote diarization → **取这条视频里说话总时长最长的那个 speaker** → 把他的所有片段拼成一条单说话人 wav。**前提是目标人在该视频里是主角**（演讲者、采访被采访者、答记者问的主角等）。如果目标人在视频里只是配角，就换一条他主导的源视频。
+
+### 何时开
+
+| 场景 | 推荐组合 |
+| --- | --- |
+| 单人演讲 / 单人 vlog | 不开 diarize（音轨只有一人，开了浪费时间） |
+| 单人 MV / 翻唱 | `--vocal`，不开 diarize |
+| 多人采访 / 答记者问 / 播客主咖 | `--vocal --diarize` |
+| 多人圆桌且目标人不是主角 | 不要用此 skill，换一条目标人主导的源视频 |
+
+### 一次性准备
+
+1. 在 [https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) 拿 token（read 权限即可）。
+2. 浏览器登录后访问 [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)，点同意协议。
+3. `export HF_TOKEN=hf_xxx` 写进 shell rc，或每次传 `--hf-token`。
+
+> 同意协议是一次性动作；token 也只设一次。之后所有 diarize 调用都走缓存。
+
+### 用法示例
+
+```bash
+# 快速模式：抓 Trump 答记者问，自动只保留说话最多的人（即 Trump 本人）
+bash scripts/run_quick.sh \
+  --person "Trump press conference" \
+  --per-platform 5 \
+  --vocal --diarize \
+  --proxy http://127.0.0.1:7890
+
+# 关键词文件模式：每条候选视频都跑一遍 diarize，主角不达标就跳下一条
+bash scripts/run_keywords.sh \
+  -f keywords.txt \
+  --vocal --diarize
+```
+
+### 默认行为细节
+
+- 开 `--diarize` 后，`clip_seconds` 的"截中间 N 秒"会**自动延后**到说话人分离之后执行——否则前 10s 里可能根本没目标人说话。
+- 拼接结果统一为 wav；非 wav 输入会被替换扩展名。
+- 目标人总说话时长 `< min_target_total_sec`（默认 5s）的视频会被记为 `[skip 已过滤]`，进 manifest 失败计数 → 关键词文件模式会自动尝试下一个候选。
+- `min_target_total_sec` 必须 ≥ `clip_seconds`，否则截不出目标长度——脚本不会强校验，由用户保证。
+
+### 性能预期（M2 Mac，CPU 后端）
+
+| 输入时长 | demucs(htdemucs) | pyannote diarization |
+| --- | --- | --- |
+| 1 分钟 | ~10s | ~15s |
+| 10 分钟 | ~90s | ~120s |
+| 30 分钟 | ~5min | ~6min |
+
+GPU/MPS 下能再快 3-5 倍。pyannote 在 MPS 上偶有 op 不支持，代码里已自动回退 CPU。
 
 ---
 
@@ -228,7 +296,8 @@ video-craw/
 │   ├── config.py
 │   ├── searchers.py          # YouTube + Bilibili 关键词搜索
 │   ├── downloader.py         # yt-dlp + ffmpeg 流水线
-│   ├── vocal.py              # Demucs 人声提取
+│   ├── vocal.py              # Demucs 人声提取（去 BGM）
+│   ├── diarize.py            # pyannote 说话人分离 + 目标说话人提取
 │   └── manifest.py
 ├── keywords.example.txt      # 关键词文件模式样例
 └── scripts/

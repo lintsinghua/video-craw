@@ -43,6 +43,15 @@ def build_config(args: argparse.Namespace) -> dict:
             "device": "auto",
             "shifts": 0,
         },
+        "diarize": {
+            "enabled": args.diarize,
+            "backend": "pyannote",
+            "hf_token": args.hf_token or "",
+            "device": "auto",
+            "min_segment_sec": 0.5,
+            "min_target_total_sec": float(args.min_target_total_sec),
+            "pad_ms": 50,
+        },
         "defaults": {
             "youtube": args.youtube if args.youtube is not None else args.per_platform,
             "bilibili": args.bilibili if args.bilibili is not None else args.per_platform,
@@ -76,7 +85,23 @@ def main() -> int:
     p.add_argument("--min-duration", type=int, default=10, help="原始时长下限秒")
     p.add_argument("--clip-seconds", type=int, default=10, help="截取中间多少秒，0=保留全长")
     p.add_argument("--max-duration", type=int, default=1800, help="单条最长秒数，0=不限")
-    p.add_argument("--vocal", action="store_true", help="启用 Demucs 人声提取")
+    p.add_argument("--vocal", action="store_true", help="启用 Demucs 人声提取（去 BGM）")
+    p.add_argument(
+        "--diarize",
+        action="store_true",
+        help="启用 pyannote 说话人分离，只保留视频里说话最多的那个人（需 HF token）",
+    )
+    p.add_argument(
+        "--hf-token",
+        default="",
+        help="HuggingFace token；留空则读环境变量 HF_TOKEN",
+    )
+    p.add_argument(
+        "--min-target-total-sec",
+        type=float,
+        default=5.0,
+        help="目标人总时长不足该值时跳过；默认 5.0",
+    )
     p.add_argument("--proxy", default="", help='HTTP/SOCKS5 代理，如 "http://127.0.0.1:7890"')
     p.add_argument("--cookies-youtube", default="", help="YouTube cookies 文件路径")
     p.add_argument("--cookies-bilibili", default="", help="Bilibili cookies 文件路径")

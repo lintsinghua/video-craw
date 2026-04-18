@@ -13,6 +13,7 @@ from typing import Any
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
+from .diarize import DiarizeConfig, DiarizeFiltered, extract_target_speaker
 from .vocal import VocalConfig, extract_vocals
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ def download_audio(
     proxy: str = "",
     max_duration: int = 0,
     vocal: VocalConfig | None = None,
+    diarize: DiarizeConfig | None = None,
 ) -> tuple[Path, dict[str, Any]] | None:
     """
     下载单个视频并转码为指定音频格式。
@@ -146,11 +148,13 @@ def download_audio(
 
     # 处理流水线：
     #   1) 检查实际时长是否 ≥ min_duration（兜底，防止元数据缺失）
-    #   2) 截取中间 clip_seconds（保留原采样率/声道，给人声提取最佳输入）
+    #   2) 若不需要 diarize：先截取中间 clip_seconds（节省后续耗时）
+    #      若需要 diarize：保留全长，等挑出目标 speaker 后再截
     #   3) （可选）demucs 提取人声
-    #   4) 重采样 / 混轨到目标 spec
+    #   4) （可选）pyannote 说话人分离 + 拼接目标人
+    #   5) 截取 / 重采样 / 混轨到目标 spec
     try:
-        final_path = _process_pipeline(final_path, audio, vocal)
+        final_path = _process_pipeline(final_path, audio, vocal, diarize)
     except FilteredOut:
         raise
     except Exception as e:  # noqa: BLE001
@@ -203,8 +207,9 @@ def _process_pipeline(
     path: Path,
     spec: AudioSpec,
     vocal: VocalConfig | None,
+    diarize: DiarizeConfig | None = None,
 ) -> Path:
-    """裁剪 → （可选）提人声 → 规格化。返回最终文件路径。"""
+    """裁剪 → （可选）提人声 → （可选）说话人分离 → 规格化。返回最终文件路径。"""
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         raise RuntimeError("缺少 ffmpeg / ffprobe")
 
@@ -221,9 +226,10 @@ def _process_pipeline(
 
     clip_len = max(0, int(spec.clip_seconds or 0))
     use_vocal = bool(vocal and vocal.enabled)
+    use_diar = bool(diarize and diarize.enabled)
 
-    # 路径 A：不需要人声提取 → 一次 ffmpeg 完成截取+重采样+格式化（最快）
-    if not use_vocal:
+    # 路径 A：什么后处理都不要 → 一次 ffmpeg 完成截取+重采样+格式化（最快）
+    if not use_vocal and not use_diar:
         if clip_len <= 0 or clip_len >= duration:
             cur = _probe_spec(path)
             if cur and cur == (spec.sample_rate, spec.channels):
@@ -235,18 +241,36 @@ def _process_pipeline(
         _ffmpeg_finalize(path, start, length, spec)
         return path
 
-    # 路径 B：要做人声提取
-    # B1. 先截取中间片段，但保留原始采样率/声道（给 demucs 最佳输入）
-    if clip_len > 0 and clip_len < duration:
+    # 路径 B：要做 vocal 和/或 diarize
+    # B1. 截取策略：
+    #     - 若要 diarize：必须保留全长（10s 窗口里目标人可能没说话）
+    #     - 否则可以先截到 clip_seconds，节省 demucs 时间
+    if not use_diar and clip_len > 0 and clip_len < duration:
         start = (duration - clip_len) / 2.0
         _ffmpeg_trim_keepspec(path, start, float(clip_len))
 
-    # B2. demucs 提取人声（in-place 替换文件）
-    new_path = extract_vocals(path, vocal)
+    # B2. demucs 提取人声（去伴奏，in-place 替换文件）
+    if use_vocal:
+        path = extract_vocals(path, vocal)
 
-    # B3. 重采样 / 混轨到目标 spec
-    _ffmpeg_finalize(new_path, 0.0, None, spec)
-    return new_path
+    # B3. pyannote 说话人分离 + 拼接目标人
+    if use_diar:
+        try:
+            path = extract_target_speaker(path, diarize)  # type: ignore[arg-type]
+        except DiarizeFiltered as e:
+            path.unlink(missing_ok=True)
+            raise FilteredOut(f"diarize: {e}") from e
+
+        # 拼接后的纯目标人音轨上再做截取
+        new_dur = _probe_duration(path) or 0
+        if clip_len > 0 and new_dur > clip_len:
+            start = (new_dur - clip_len) / 2.0
+            _ffmpeg_finalize(path, start, float(clip_len), spec)
+            return path
+
+    # B4. 重采样 / 混轨到目标 spec
+    _ffmpeg_finalize(path, 0.0, None, spec)
+    return path
 
 
 def _ffmpeg_finalize(

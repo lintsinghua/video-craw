@@ -7,3 +7,9 @@ tqdm>=4.66.0
 # 如不需要人声提取，可改 config.yaml 中 vocal_extract.enabled=false 并跳过下面两行。
 demucs>=4.0.1
 torchcodec>=0.4    # demucs 4.x + 新版 torchaudio 保存音频时需要
+
+# 说话人分离（diarize）。多说话人采访/对谈视频做声音克隆数据时必备。
+# 首次使用需在 HuggingFace 同意 pyannote/speaker-diarization-3.1 模型协议，
+# 并提供 HF token（config.diarize.hf_token 或环境变量 HF_TOKEN）。
+# 如不需要说话人分离，可在 config.yaml 中 diarize.enabled=false 并跳过下面这行。
+pyannote.audio>=3.1

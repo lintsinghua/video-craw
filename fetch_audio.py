@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import PLATFORMS, Config, Person, load_config
+from src.diarize import is_available as diarize_available
 from src.downloader import FilteredOut, download_audio, safe_name
 from src.manifest import Manifest
 from src.searchers import SEARCHERS
@@ -98,6 +99,7 @@ def process_one(
             proxy=cfg.proxy,
             max_duration=cfg.max_duration,
             vocal=cfg.vocal,
+            diarize=cfg.diarize,
         )
     except FilteredOut as e:
         return False, f"[skip 已过滤] {platform}/{video_id} {e}"
@@ -160,6 +162,15 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+        if cfg.diarize.enabled and not diarize_available():
+            print(
+                "[错误] 已启用 diarize，但未检测到 pyannote.audio。\n"
+                "  请安装：pip install pyannote.audio\n"
+                "  并在 HF 网站同意 pyannote/speaker-diarization-3.1 模型协议、\n"
+                "  在 config.yaml 中填写 diarize.hf_token 或设环境变量 HF_TOKEN。",
+                file=sys.stderr,
+            )
+            return 1
 
     persons = cfg.persons
     if args.person:
@@ -173,7 +184,8 @@ def main() -> int:
     manifest = Manifest(cfg.manifest_file)
 
     log.info(
-        "目标 %d 人 / 输出 %s / 并发 %d / 音频 %s %dHz %dch / 人声提取 %s",
+        "目标 %d 人 / 输出 %s / 并发 %d / 音频 %s %dHz %dch / 人声提取 %s / "
+        "说话人分离 %s",
         len(persons),
         cfg.output_dir,
         cfg.concurrency,
@@ -181,6 +193,7 @@ def main() -> int:
         cfg.audio.sample_rate,
         cfg.audio.channels,
         f"{cfg.vocal.backend}:{cfg.vocal.model}" if cfg.vocal.enabled else "off",
+        f"{cfg.diarize.backend}:dominant" if cfg.diarize.enabled else "off",
     )
 
     targets = gather_targets(cfg, persons)
