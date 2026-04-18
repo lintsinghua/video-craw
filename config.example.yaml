@@ -1,0 +1,67 @@
+# =============================================================
+#  video_craw - 关键词模式配置示例
+# =============================================================
+# 复制为 config.yaml 后修改使用：
+#   cp config.example.yaml config.yaml
+
+# 输出根目录（按人物名自动建子目录）
+# 注意：通过 scripts/run.sh 调用时，相对路径会落到 skill 目录里
+output_dir: ./downloads
+
+# 同时进行的下载任务数（按视频粒度并发）
+concurrency: 4
+
+# 下载历史/去重清单文件（记录已下载视频 ID，断点续传用）
+manifest_file: ./downloads/.manifest.json
+
+# 音频导出参数（默认 16kHz 单声道 WAV，适合 TTS / ASR / 声音克隆）
+audio:
+  format: wav         # wav / mp3 / m4a
+  sample_rate: 16000  # 采样率 Hz
+  channels: 1         # 1=单声道, 2=立体声
+  min_duration: 10    # 视频/音频原始时长必须 ≥ 此秒数才会下载
+  clip_seconds: 10    # 仅截取中间这么长（秒）作为最终输出；设 0 表示保留全长
+
+# 人声提取（去除背景音乐 / 噪声）。基于 Demucs v4。
+# 第一次运行会自动下载模型（约 80 MB）。
+vocal_extract:
+  enabled: false      # true 开启；开启需先 pip install demucs
+  backend: demucs
+  model: htdemucs     # htdemucs(默认) / htdemucs_ft(更精,慢一倍) / mdx_extra
+  device: auto        # auto=自动 cuda>mps>cpu；也可显式 cpu / cuda / mps
+  shifts: 0           # 0=最快；1~5 提质量但成倍变慢
+
+# 各平台默认抓取数量（每个人物在每个平台拉取的 top N）
+# 设为 0 表示该平台不抓取
+defaults:
+  youtube: 5
+  bilibili: 5
+
+# 单条视频最长时长（秒），超过则跳过；0 表示不限制
+max_duration: 1800
+
+# 可选：cookies 文件（Netscape 格式），用于绕过登录限制 / 风控
+# 用浏览器扩展 "Get cookies.txt LOCALLY" 导出
+cookies:
+  bilibili: ""
+  youtube: ""
+
+# 可选：HTTP 代理（YouTube 在国内通常需要）
+# 例: "http://127.0.0.1:7890" 或 "socks5://127.0.0.1:1080"
+proxy: ""
+
+# ============= 目标人物列表 =============
+# 每个人物可仅指定 name，也可覆盖默认抓取数量。
+persons:
+  - name: "周杰伦"
+    # 可选：覆盖该人物的抓取数量
+    # platforms:
+    #   youtube: 10
+    #   bilibili: 10
+
+  - name: "Taylor Swift"
+    platforms:
+      youtube: 10
+      bilibili: 0
+
+  - name: "罗永浩"

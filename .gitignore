@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Downloads / output
+downloads/
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.webm
+
+# Config with secrets
+my_config.yaml
+config.local.yaml
+cookies*.txt
+
+# Manifest (runtime state)
+.manifest.json
+
+# Generated configs from run_quick.sh
+_generated_config.yaml
+
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
+*.swp

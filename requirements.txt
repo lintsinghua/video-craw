@@ -1,0 +1,9 @@
+yt-dlp>=2024.10.7
+PyYAML>=6.0.1
+requests>=2.31.0
+tqdm>=4.66.0
+
+# 人声分离（vocal_extract）。会拉 torch（约 700MB）。
+# 如不需要人声提取，可改 config.yaml 中 vocal_extract.enabled=false 并跳过下面两行。
+demucs>=4.0.1
+torchcodec>=0.4    # demucs 4.x + 新版 torchaudio 保存音频时需要
